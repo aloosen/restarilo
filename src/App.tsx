@@ -63,6 +63,7 @@ function App() {
     if (name === selectedRepo) return;
     clearListDirCacheForRepo(selectedRepo);
     prepareRepoSwitch();
+    setHeldExplorer(null);
     setShowHitRequest(null);
     setActionSuccess(null);
     setActionFail(null);
@@ -152,15 +153,15 @@ function App() {
       });
       return;
     }
-    // Keep the open folder while a tag-save reload is still pending.
-    if (!loading && !tags.pendingNewId) setHeldExplorer(null);
-  }, [liveRepo, liveSnapId, liveSnapLabel, loading, tags.pendingNewId]);
+    // Keep the open folder only while a tag-save reload still has a pending id.
+    // Repo/snapshot list loading should not leave the previous explorer visible.
+    if (!pendingTagHold) setHeldExplorer(null);
+  }, [liveRepo, liveSnapId, liveSnapLabel, pendingTagHold]);
 
   const showExplorer =
     heldExplorer !== null &&
     !shareStatus &&
     (!snapError || pendingTagHold);
-  const switching = loading && liveSnapId === null && heldExplorer !== null;
   const zeroRepos = reposReady && !configError && repos.length === 0;
   const emptyMsg = explorerEmptyMessage({
     configError,
@@ -189,7 +190,7 @@ function App() {
   }
 
   const search = useSearchAppWire({
-    enabled: showExplorer && !switching,
+    enabled: showExplorer,
     repoName: heldExplorer?.repoName ?? selectedRepo,
     snapshotId: heldExplorer?.snapshotId ?? null,
     snapshots,
@@ -276,14 +277,11 @@ function App() {
           <pre className="app-error app-action-feedback">{actionFail}</pre>
         )}
         {showExplorer && heldExplorer ? (
-          <div className={switching ? "explorer-hold is-switching" : "explorer-hold"}>
-            {switching && (
-              <p className="app-loading explorer-switch-note" role="status">Loading snapshots…</p>
-            )}
+          <div className="explorer-hold">
             <FileBrowser
               repoName={heldExplorer.repoName} snapshotId={heldExplorer.snapshotId}
               snapshotLabel={heldExplorer.snapshotLabel}
-              actionBusy={actionBusy || switching} overwriteOpen={overwriteOpen}
+              actionBusy={actionBusy} overwriteOpen={overwriteOpen}
               showHitRequest={showHitRequest}
               onShowHitConsumed={() => setShowHitRequest(null)}
               onOpenSearch={() => search.setOpen(true)}
@@ -292,7 +290,11 @@ function App() {
             />
           </div>
         ) : (
-          <div className="explorer-listing"><p className="app-loading">{emptyMsg}</p></div>
+          <div className="explorer-empty-pane">
+            <p className="app-loading" role="status">
+              {emptyMsg}
+            </p>
+          </div>
         )}
       </section>
     </main>

@@ -161,12 +161,11 @@
 .explorer-hold {
   position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column;
 }
-.explorer-hold.is-switching .explorer-shell { opacity: 0.72; pointer-events: none; }
-.explorer-switch-note {
-  position: absolute; z-index: 2; top: 12px; left: 50%; transform: translateX(-50%);
-  margin: 0; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border);
-  background: var(--bg); box-shadow: 0 4px 16px color-mix(in srgb, #18232a 16%, transparent);
+.explorer-empty-pane {
+  flex: 1; min-height: 0; display: grid; place-items: center;
+  padding: 24px; background: var(--bg); color: var(--muted); text-align: center;
 }
+.explorer-empty-pane .app-loading { margin: 0; font-size: 15px; }
 .file-browser-heading {
   display: flex; align-items: center; justify-content: space-between;
   flex-wrap: wrap; gap: 12px; margin: 8px 0 15px;
