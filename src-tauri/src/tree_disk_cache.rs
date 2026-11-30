@@ -174,7 +174,7 @@ impl TreeDiskCache {
     }
 }
 
-fn is_tree_id(s: &str) -> bool {
+pub(crate) fn is_tree_id(s: &str) -> bool {
     s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit())
 }
 

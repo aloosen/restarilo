@@ -1,8 +1,10 @@
-use rusqlite::{Connection, OptionalExtension};
+use crate::search_index_migrate;
+use rusqlite::Connection;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const SCHEMA_VERSION: i64 = 1;
+#[cfg(test)]
+use search_index_migrate::SCHEMA_VERSION;
 
 pub struct SearchIndexDb {
     conn: Connection,
@@ -31,7 +33,7 @@ impl SearchIndexDb {
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")
             .map_err(|e| format!("sqlite pragma: {e}"))?;
         chmod_new_sidecars(&wal, &shm, wal_existed, shm_existed)?;
-        migrate(&conn)?;
+        search_index_migrate::migrate(&conn)?;
         Ok(Self { conn, root })
     }
 
@@ -50,48 +52,6 @@ impl SearchIndexDb {
     pub fn locks_dir(&self) -> PathBuf {
         self.root.join("locks")
     }
-}
-
-fn migrate(conn: &Connection) -> Result<(), String> {
-    conn.execute_batch(
-        "CREATE TABLE IF NOT EXISTS meta (
-            key TEXT PRIMARY KEY NOT NULL,
-            value TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS snapshots (
-            snapshot_id TEXT PRIMARY KEY NOT NULL,
-            status TEXT NOT NULL,
-            entries_count INTEGER NOT NULL DEFAULT 0,
-            updated_at TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS entries (
-            snapshot_id TEXT NOT NULL,
-            path TEXT NOT NULL,
-            name TEXT NOT NULL,
-            is_dir INTEGER NOT NULL,
-            PRIMARY KEY (snapshot_id, path)
-        );
-        CREATE INDEX IF NOT EXISTS entries_by_name ON entries (snapshot_id, name);
-        CREATE INDEX IF NOT EXISTS entries_by_path ON entries (snapshot_id, path);",
-    )
-    .map_err(|e| format!("migrate schema: {e}"))?;
-    let ver: Option<i64> = conn
-        .query_row(
-            "SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'schema_version'",
-            [],
-            |r| r.get(0),
-        )
-        .optional()
-        .map_err(|e| format!("read schema_version: {e}"))?;
-    if ver != Some(SCHEMA_VERSION) {
-        conn.execute(
-            "INSERT INTO meta(key, value) VALUES('schema_version', ?1)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            [SCHEMA_VERSION.to_string()],
-        )
-        .map_err(|e| format!("write schema_version: {e}"))?;
-    }
-    Ok(())
 }
 
 fn create_dir_shared(path: &Path) -> Result<(), String> {
