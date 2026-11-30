@@ -203,6 +203,12 @@ With the same `FIX=/tmp/restarilo-z1` repos (local + SFTP) configured in `config
 6. Cancel an in-flight search (BusyModal Cancel or Escape while Searching…) — no error toast. First search on SFTP can be slow (similar to a cold tree walk); all-snapshots is typically slower.
 7. Repeat on the SFTP repo.
 
+## License
+
+Copyright 2026 Andreas Loosen. Andreas Loosen is the sole developer and rights holder of the original restarilo source code. He developed it with assistance from licensed large language models (LLMs).
+
+The original project code is licensed under the [Apache License 2.0](LICENSE). Third-party components and assets retain their respective licenses and notices.
+
 ## Icons (Tabler)
 
 Listing, tree, and action icons are [Tabler Icons](https://github.com/tabler/tabler-icons) (outline), MIT License, Copyright (c) 2020-2026 Paweł Kuna. SVG sources and `LICENSE` / `NOTICE` live under `src/icons/tabler/`; the same license texts are copied into `public/licenses/tabler-icons/` for distributions (`dist/licenses/…` after `npm run build`).
