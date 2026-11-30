@@ -6,7 +6,7 @@ pub(crate) fn is_index_hit(query: &str, path: &str) -> bool {
         return false;
     }
     if q.contains('*') || q.contains('?') {
-        return path_glob_ci(q, path);
+        return path_glob_hit(q, path);
     }
     let segments: Vec<&str> = q
         .split(|c| c == '/' || c == '\\')
@@ -48,9 +48,46 @@ fn is_direct_name_hit(query: &str, path: &str) -> bool {
     name.to_lowercase().contains(&query.to_lowercase())
 }
 
-fn path_glob_ci(pattern: &str, path: &str) -> bool {
+/// Restic-like path glob: `*` / `?` do not cross `/`; match full path or `/`-suffixes.
+fn path_glob_hit(pattern: &str, path: &str) -> bool {
+    let path = path.trim_start_matches('/');
+    let pattern = pattern.trim_start_matches('/');
+    if path_glob_segments(pattern, path) {
+        return true;
+    }
+    let mut rest = path;
+    while let Some(i) = rest.find('/') {
+        rest = &rest[i + 1..];
+        if path_glob_segments(pattern, rest) {
+            return true;
+        }
+    }
+    false
+}
+
+fn path_glob_segments(pattern: &str, path: &str) -> bool {
+    let p_segs: Vec<&str> = pattern.split('/').filter(|s| !s.is_empty()).collect();
+    let t_segs: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+    match_segs(&p_segs, &t_segs)
+}
+
+fn match_segs(p: &[&str], t: &[&str]) -> bool {
+    match (p.first(), t.first()) {
+        (None, None) => true,
+        (Some(pat), _) if *pat == "**" => (0..=t.len()).any(|i| match_segs(&p[1..], &t[i..])),
+        (Some(pat), Some(seg)) => {
+            if !seg_glob_ci(pat, seg) {
+                return false;
+            }
+            match_segs(&p[1..], &t[1..])
+        }
+        _ => false,
+    }
+}
+
+fn seg_glob_ci(pattern: &str, text: &str) -> bool {
     let p: Vec<char> = pattern.chars().flat_map(|c| c.to_lowercase()).collect();
-    let t: Vec<char> = path.chars().flat_map(|c| c.to_lowercase()).collect();
+    let t: Vec<char> = text.chars().flat_map(|c| c.to_lowercase()).collect();
     fn rec(p: &[char], t: &[char]) -> bool {
         match (p.first(), t.first()) {
             (None, None) => true,
@@ -64,16 +101,9 @@ fn path_glob_ci(pattern: &str, path: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+#[path = "search_index_filter_tests.rs"]
+mod tests;
 
-    #[test]
-    fn path_like_requires_ancestor_segment() {
-        assert!(is_index_hit(
-            "documents/report",
-            "/backup/documents/2024/report.pdf"
-        ));
-        assert!(!is_index_hit("documents/report", "/backup/other/report.pdf"));
-        assert!(is_index_hit("report", "/backup/other/report.pdf"));
-    }
-}
+#[cfg(test)]
+#[path = "search_index_filter_find_tests.rs"]
+mod find_tests;
