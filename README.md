@@ -59,8 +59,10 @@ Place `search_index_dir` on a directory that every authorized account can write:
   and where available default ACLs so new files inherit group read/write
   (`setfacl -d -m g:restic-index:rwx` / `g:restic-index:rw`). Restarilo creates
   `v1/<repo-id>/` and `locks/` as `2770` and index/lock files as `660` at creation
-  (including WAL/SHM right after SQLite creates them). Do not rely on a later
-  chmod-only fix. Recipe sketch: `groupadd restic-index`, `usermod -aG restic-index …`,
+  (including WAL/SHM right after SQLite creates them). Restarilo does **not**
+  re-chmod peer-owned files on later open or mid-scan; a second user relies on
+  that group/default-ACL inheritance, not on chmod of A’s files. Recipe sketch:
+  `groupadd restic-index`, `usermod -aG restic-index …`,
   `chgrp restic-index /path/to/search-index`, `chmod 2770 /path/to/search-index`.
 - **Windows:** folder ACL with Modify for the authorized users/group and
   **inheritance enabled** so DB, WAL, SHM, and lock files are openable from the

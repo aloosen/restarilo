@@ -87,12 +87,20 @@ fn lock_path(locks_dir: &Path, snapshot_id: &str) -> Result<PathBuf, String> {
 }
 
 fn open_lock_file(path: &Path) -> Result<File, String> {
+    let created = !path.is_file();
     let file = OpenOptions::new()
         .create(true)
         .read(true)
         .write(true)
         .open(path)
         .map_err(|e| format!("open lock {}: {e}", path.display()))?;
+    if created {
+        chmod_lock_660(path)?;
+    }
+    Ok(file)
+}
+
+fn chmod_lock_660(path: &Path) -> Result<(), String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -102,7 +110,11 @@ fn open_lock_file(path: &Path) -> Result<File, String> {
         perms.set_mode(0o660);
         std::fs::set_permissions(path, perms).map_err(|e| format!("chmod lock: {e}"))?;
     }
-    Ok(file)
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+    }
+    Ok(())
 }
 
 fn try_lock_exclusive(file: &File) -> Result<bool, String> {
