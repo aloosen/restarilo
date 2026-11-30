@@ -96,6 +96,7 @@ mod tests {
                 },
             ],
             cache_dir: None,
+            search_index_dir: None,
         };
         let cfg = Arc::new(cfg);
 

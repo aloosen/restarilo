@@ -53,6 +53,7 @@ pub fn z1_cfg() -> Config {
             },
         ],
         cache_dir: None,
+        search_index_dir: None,
     }
 }
 

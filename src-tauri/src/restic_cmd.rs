@@ -182,6 +182,7 @@ mod tests {
                 },
             ],
             cache_dir: None,
+            search_index_dir: None,
         };
         let local_rows = list_snapshots(&cfg, "local").expect("local snapshots");
         assert!(

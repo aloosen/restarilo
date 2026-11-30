@@ -44,11 +44,40 @@ cache_dir = "cache/tree"
 portable folder, reopen the same directory — the log should gain no new line for
 that tree id; a changed tree in a later snapshot should append its id.
 
+### Optional shared search index
+
+```toml
+# Shared SQLite path index for authorized OS users on this machine.
+# Layout: v1/<restic-repo-id>/index.sqlite (+ WAL/SHM) and locks/<snapshot_id>.lock.
+# Omit or leave empty to keep the current restic find search path.
+search_index_dir = "cache/search-index"
+```
+
+Place `search_index_dir` on a directory that every authorized account can write:
+
+- **Unix:** shared group (e.g. `restic-index`), mode `2770` (setgid) on the parent,
+  and where available default ACLs so new files inherit group read/write
+  (`setfacl -d -m g:restic-index:rwx` / `g:restic-index:rw`). Restarilo creates
+  `v1/<repo-id>/` and `locks/` as `2770` and index/lock files as `660` at creation
+  (including WAL/SHM right after SQLite creates them). Do not rely on a later
+  chmod-only fix. Recipe sketch: `groupadd restic-index`, `usermod -aG restic-index …`,
+  `chgrp restic-index /path/to/search-index`, `chmod 2770 /path/to/search-index`.
+- **Windows:** folder ACL with Modify for the authorized users/group and
+  **inheritance enabled** so DB, WAL, SHM, and lock files are openable from the
+  first create.
+- If different groups may access different repositories, use **separate**
+  `search_index_dir` roots (distinct group/ACLs). One world-writable shared root
+  for mixed authorization is unsupported.
+
+When enabled, the first search for a scope builds missing snapshot coverage
+(details and progressive UI: see Snapshot file search manual once that lands).
+
 ### Example
 
 ```toml
 # top-level (not under [restic])
 cache_dir = "cache/tree"
+search_index_dir = "cache/search-index"
 
 [restic]
 # optional; after ~ expansion this path must be absolute

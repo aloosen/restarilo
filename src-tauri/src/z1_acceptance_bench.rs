@@ -43,6 +43,7 @@ fn z1_cfg(restic_binary: &str) -> Config {
             },
         ],
         cache_dir: None,
+        search_index_dir: None,
     }
 }
 

@@ -11,6 +11,9 @@ pub struct Config {
     /// Optional on-disk tree listing cache; relative to executable dir.
     #[serde(default)]
     pub cache_dir: Option<String>,
+    /// Optional shared SQLite search-index root; relative to executable dir.
+    #[serde(default)]
+    pub search_index_dir: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -137,7 +140,16 @@ pub fn resolve_path(raw: &str, exe_dir: &Path) -> Result<PathBuf, String> {
 
 /// `None` when absent, empty, or whitespace-only.
 pub fn resolve_cache_dir(cfg: &Config) -> Result<Option<PathBuf>, String> {
-    let Some(raw) = cfg.cache_dir.as_ref() else {
+    resolve_optional_dir(cfg.cache_dir.as_deref())
+}
+
+/// `None` when absent, empty, or whitespace-only.
+pub fn resolve_search_index_dir(cfg: &Config) -> Result<Option<PathBuf>, String> {
+    resolve_optional_dir(cfg.search_index_dir.as_deref())
+}
+
+fn resolve_optional_dir(raw: Option<&str>) -> Result<Option<PathBuf>, String> {
+    let Some(raw) = raw else {
         return Ok(None);
     };
     if raw.trim().is_empty() {
@@ -158,4 +170,29 @@ pub fn expand_tilde(raw: &str) -> String {
         }
     }
     raw.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{expand_tilde, resolve_optional_dir, resolve_path};
+    use std::path::Path;
+
+    #[test]
+    fn resolve_optional_dir_empty_is_none() {
+        assert!(resolve_optional_dir(None).unwrap().is_none());
+        assert!(resolve_optional_dir(Some("")).unwrap().is_none());
+        assert!(resolve_optional_dir(Some("  \t")).unwrap().is_none());
+    }
+
+    #[test]
+    fn resolve_path_joins_relative_to_base() {
+        let base = Path::new("/opt/restarilo");
+        let p = resolve_path("cache/search", base).unwrap();
+        assert_eq!(p, base.join("cache/search"));
+    }
+
+    #[test]
+    fn expand_tilde_leaves_plain_paths() {
+        assert_eq!(expand_tilde("search-index"), "search-index");
+    }
 }
