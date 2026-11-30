@@ -21,22 +21,27 @@ Passwords are never stored as plaintext. Each `[[repos]]` entry must set **exact
 - `password_command`
 - `insecure_no_password = true` (requires restic ≥ 0.17.0)
 
-### Optional tree listing cache
+### Optional shared SQLite tree + search index
 
 ```toml
-# Relative to the restarilo executable (portable). Stores filenames and directory
-# structure under v1/<restic-repo-id>/<tree-id>.json. Soft cap 256 MiB of those
-# entries only; a single oversized entry is not written. Omit or leave empty to disable.
-cache_dir = "cache/tree"
+# Shared SQLite DB for authorized OS users on this machine.
+# Layout: v1/<restic-repo-id>/index.sqlite (+ WAL/SHM) and locks/<snapshot_id>.lock.
+# Stores complete directory listings by restic tree ID and the file search index.
+# Omit or leave empty to keep restic find for search and no persistent tree store.
+search_index_dir = "cache/search-index"
 ```
 
-### Optional shared search index
+When `search_index_dir` is set, Explorer listings and search share that database.
+Fetched trees are stored there so indexed (and previously browsed) folders can
+reload without calling Restic again.
+
+### Legacy JSON tree cache
 
 ```toml
-# Shared SQLite path index for authorized OS users on this machine.
-# Layout: v1/<restic-repo-id>/index.sqlite (+ WAL/SHM) and locks/<snapshot_id>.lock.
-# Omit or leave empty to keep the current restic find search path.
-search_index_dir = "cache/search-index"
+# Used only when search_index_dir is unset. Portable JSON listings under
+# v1/<restic-repo-id>/<tree-id>.json (soft cap 256 MiB). Ignored when
+# search_index_dir is configured — Restarilo does not write JSON in that mode.
+cache_dir = "cache/tree"
 ```
 
 Place `search_index_dir` on a directory that every authorized account can write:
@@ -66,8 +71,8 @@ See the [snapshot search checks](testing.md#snapshot-file-search-manual) for the
 
 ```toml
 # top-level (not under [restic])
-cache_dir = "cache/tree"
 search_index_dir = "cache/search-index"
+# cache_dir = "cache/tree"  # legacy JSON only; unused when search_index_dir is set
 
 [restic]
 # optional; after ~ expansion this path must be absolute

@@ -1,5 +1,5 @@
 use crate::restic_tree::TreeChild;
-use crate::tree_disk_cache::TreeDiskCache;
+use crate::tree_listing_store::TreeListingStore;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex};
 
@@ -46,7 +46,7 @@ struct Inner {
     bytes: usize,
     in_flight: HashMap<String, Flight>,
     fetch: Option<FetchFn>,
-    disk: Option<Arc<TreeDiskCache>>,
+    disk: Option<Arc<dyn TreeListingStore>>,
     session_repo_id: Option<String>,
 }
 
@@ -67,7 +67,7 @@ impl TreeCache {
         }
     }
 
-    pub fn set_disk(&self, disk: Option<Arc<TreeDiskCache>>) {
+    pub fn set_disk(&self, disk: Option<Arc<dyn TreeListingStore>>) {
         self.inner.lock().unwrap().disk = disk;
     }
 

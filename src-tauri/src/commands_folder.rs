@@ -23,7 +23,10 @@ pub async fn list_snapshots(
     state.prefetch.clear();
     let disk_on = cached_config()
         .ok()
-        .and_then(|c| c.cache_dir.as_ref().map(|s| !s.trim().is_empty()))
+        .map(|c| {
+            let set = |s: &Option<String>| s.as_ref().is_some_and(|v| !v.trim().is_empty());
+            set(&c.search_index_dir) || set(&c.cache_dir)
+        })
         .unwrap_or(false);
     let rows = tauri::async_runtime::spawn_blocking({
         let repo_name = repo_name.clone();

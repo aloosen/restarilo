@@ -23,6 +23,7 @@ mod search_index_query;
 mod search_index_search;
 mod search_index_store;
 mod search_index_trees;
+mod sqlite_tree_listing_store;
 mod restic_tag;
 mod restic_ls;
 mod restic_tree;
@@ -35,6 +36,7 @@ mod subtree_scan;
 mod subtree_scan_run;
 mod tree_cache;
 mod tree_disk_cache;
+mod tree_listing_store;
 mod tree_prefetch;
 mod tree_walk;
 
@@ -59,10 +61,14 @@ pub fn run() {
         restic_tree::cat_tree(cfg, repo, tree_id)
     });
     if let Ok(cfg) = commands::cached_config() {
-        if let Ok(Some(dir)) = config::resolve_cache_dir(cfg) {
-            state
-                .tree_cache
-                .set_disk(Some(Arc::new(tree_disk_cache::TreeDiskCache::open(dir))));
+        if let Ok(Some(dir)) = config::resolve_search_index_dir(cfg) {
+            state.tree_cache.set_disk(Some(Arc::new(
+                sqlite_tree_listing_store::SqliteTreeListingStore::new(dir),
+            )));
+        } else if let Ok(Some(dir)) = config::resolve_cache_dir(cfg) {
+            state.tree_cache.set_disk(Some(Arc::new(
+                tree_disk_cache::TreeDiskCache::open(dir),
+            )));
         }
     }
     {
