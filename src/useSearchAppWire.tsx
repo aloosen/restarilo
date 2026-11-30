@@ -1,18 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  SearchOverlay,
-  type SearchHit,
-  type SearchMode,
-} from "./SearchOverlay";
-import { exportSearchHit } from "./searchExport";
-import {
-  capMatches,
-  labelForSnapshot,
-  runFindSearch,
-} from "./searchFind";
+import type { SearchHit, SearchMode } from "./SearchOverlay";
+import type { SearchIndexProgressEvent } from "./searchIndexListen";
 import type { SnapshotRow } from "./SnapshotList";
 import { useOverwriteAsk } from "./useOverwriteAsk";
+import { runSearchExportHit } from "./useSearchExportHit";
 import { useSearchHotkey } from "./useSearchHotkey";
+import { renderSearchOverlay } from "./useSearchOverlayView";
+import { executeSearch } from "./useSearchRun";
 import type { useActionCancel } from "./useActionCancel";
 
 export function useSearchAppWire(opts: {
@@ -22,7 +16,6 @@ export function useSearchAppWire(opts: {
   snapshots: SnapshotRow[];
   actionBusy: boolean;
   overwriteOpen: boolean;
-  /** Extra UI lock (e.g. tag editor) — blocks search hotkey and actions. */
   uiBlocked?: boolean;
   cancellation: ReturnType<typeof useActionCancel>;
   onActionId: (id: string | null) => void;
@@ -36,22 +29,30 @@ export function useSearchAppWire(opts: {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<SearchMode>("current");
   const [query, setQuery] = useState("");
-  const [result, setResult] = useState<ReturnType<typeof capMatches> & {
+  const [result, setResult] = useState<{
+    shown: SearchHit[];
+    truncated: boolean;
+    partial: boolean;
     repoName: string;
     mode: SearchMode;
   }>();
+  const [indexMeta, setIndexMeta] = useState({
+    phase: null as string | null,
+    snapshotsDone: 0,
+    snapshotsTotal: 0,
+    entriesIndexed: 0,
+  });
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const [cancelled, setCancelled] = useState(false);
   const input = useRef<HTMLInputElement>(null);
-
+  const listenAlive = useRef(false);
   const onOpen = useCallback(() => {
     setOpen(true);
     input.current?.focus();
   }, []);
   const onCloseIdle = useCallback(() => setOpen(false), []);
-
   const uiBlocked = !!opts.uiBlocked;
   useSearchHotkey({
     enabled: opts.enabled,
@@ -60,7 +61,6 @@ export function useSearchAppWire(opts: {
     onOpen,
     onCloseIdle,
   });
-
   useEffect(() => {
     setResult(undefined);
     setError(null);
@@ -73,6 +73,25 @@ export function useSearchAppWire(opts: {
     opts.overwriteOpen || uiBlocked || (opts.actionBusy && !searching);
   const canSearch = opts.enabled && !covered && !searching && /[^/]/.test(q);
 
+  function onIndexProgress(ev: SearchIndexProgressEvent) {
+    if (!listenAlive.current) return;
+    setIndexMeta({
+      phase: ev.phase,
+      snapshotsDone: ev.snapshotsDone,
+      snapshotsTotal: ev.snapshotsTotal,
+      entriesIndexed: ev.entriesIndexed,
+    });
+    if (ev.matches) {
+      setResult({
+        shown: ev.matches,
+        truncated: ev.truncated,
+        partial: ev.partial,
+        repoName: opts.repoName,
+        mode,
+      });
+    }
+  }
+
   async function onSearch() {
     if (!canSearch) return;
     setSearching(true);
@@ -80,109 +99,95 @@ export function useSearchAppWire(opts: {
     setNotice(null);
     setResult(undefined);
     setCancelled(false);
+    setIndexMeta({ phase: null, snapshotsDone: 0, snapshotsTotal: 0, entriesIndexed: 0 });
+    listenAlive.current = true;
     try {
-      const snap = mode === "current" ? opts.snapshotId : null;
-      if (mode === "current" && !snap) {
-        setError("No snapshot selected");
-        return;
-      }
-      const all = await runFindSearch({
-        repoName: opts.repoName,
+      const out = await executeSearch({
+        mode,
         query: q,
-        snapshotId: snap,
-        hooks: {
-          onActionId: opts.onActionId,
-          onBusyLabel: opts.onBusyLabel,
-        },
+        repoName: opts.repoName,
+        snapshotId: opts.snapshotId,
+        snapshots: opts.snapshots,
+        onActionId: opts.onActionId,
+        onBusyLabel: opts.onBusyLabel,
+        onIndexProgress,
+        setError,
       });
-      setResult({ ...capMatches(all), repoName: opts.repoName, mode });
-    } catch (e: unknown) {
-      const msg = String(e);
-      if (msg.includes("CANCELLED:")) {
-        setCancelled(true);
-        return;
+      if (out.kind === "cancelled") setCancelled(true);
+      else if (out.kind === "ok") {
+        setResult({
+          shown: out.matches,
+          truncated: out.truncated,
+          partial: out.partial,
+          repoName: opts.repoName,
+          mode,
+        });
       }
-      setError(msg);
     } finally {
+      listenAlive.current = false;
       setSearching(false);
     }
   }
 
   function onExportHit(hit: SearchHit) {
     if (covered || searching || result?.repoName !== opts.repoName) return;
-    void exportSearchHit({
+    runSearchExportHit({
       repoName: opts.repoName,
       hit,
-      snapshotLabel: labelForSnapshot(hit.snapshot_id, opts.snapshots),
-      hooks: {
-        onActionId: opts.onActionId,
-        onBusyLabel: opts.onBusyLabel,
-        onOverwriteOpenChange: opts.onOverwriteOpenChange,
-        onSuccess: (message) => {
-          setNotice(message);
-          setError(null);
-          opts.onSuccess?.(message);
-        },
-        onError: (message) => {
-          // Keep matches visible so Show/Export stay available after a failed export.
-          setNotice(null);
-          setError(message);
-          opts.onError?.(message);
-        },
-      },
+      snapshots: opts.snapshots,
       askOverwrite,
+      onActionId: opts.onActionId,
+      onBusyLabel: opts.onBusyLabel,
+      onOverwriteOpenChange: opts.onOverwriteOpenChange,
+      setNotice,
+      setError,
+      onSuccess: opts.onSuccess,
+      onError: opts.onError,
     });
-  }
-
-  function onShowHit(hit: SearchHit) {
-    setOpen(false);
-    opts.onShowHit?.(hit);
   }
 
   const remapSnapshotId = useCallback((oldId: string, newId: string) => {
     if (oldId === newId) return;
-    setResult((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        shown: prev.shown.map((h) =>
-          h.snapshot_id === oldId ? { ...h, snapshot_id: newId } : h,
-        ),
-      };
-    });
+    setResult((prev) =>
+      prev
+        ? {
+            ...prev,
+            shown: prev.shown.map((h) =>
+              h.snapshot_id === oldId ? { ...h, snapshot_id: newId } : h,
+            ),
+          }
+        : prev,
+    );
   }, []);
 
-  const visibleResult = result?.repoName === opts.repoName ? result : undefined;
-
-  const overlay = (
-    <>
-      <SearchOverlay
-        open={open}
-        mode={mode}
-        query={query}
-        covered={covered}
-        canSearch={canSearch}
-        input={input}
-        matches={visibleResult?.shown ?? null}
-        truncated={visibleResult?.truncated ?? false}
-        showSnapshotLabels={visibleResult?.mode === "all"}
-        error={error}
-        notice={notice}
-        searching={searching}
-        cancelled={cancelled}
-        canCancel={searching && opts.actionBusy}
-        {...opts.cancellation}
-        labelForSnapshot={(id) => labelForSnapshot(id, opts.snapshots)}
-        onClose={onCloseIdle}
-        onModeChange={setMode}
-        onQueryChange={setQuery}
-        onSearch={() => void onSearch()}
-        onShowHit={onShowHit}
-        onExportHit={onExportHit}
-      />
-      {overwriteModal}
-    </>
-  );
+  const overlay = renderSearchOverlay({
+    open,
+    mode,
+    query,
+    covered,
+    canSearch,
+    input,
+    result,
+    repoName: opts.repoName,
+    snapshots: opts.snapshots,
+    indexMeta,
+    error,
+    notice,
+    searching,
+    cancelled,
+    canCancel: searching && opts.actionBusy,
+    cancellation: opts.cancellation,
+    overwriteModal,
+    onClose: onCloseIdle,
+    onModeChange: setMode,
+    onQueryChange: setQuery,
+    onSearch: () => void onSearch(),
+    onShowHit: (hit) => {
+      setOpen(false);
+      opts.onShowHit?.(hit);
+    },
+    onExportHit,
+  });
 
   return { overlay, open, searching, setOpen, remapSnapshotId };
 }

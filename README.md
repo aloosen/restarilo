@@ -225,12 +225,13 @@ With the same `FIX=/tmp/restarilo-z1` repos (local + SFTP) configured in `config
 With the same `FIX=/tmp/restarilo-z1` repos (local + SFTP) configured in `config.toml`:
 
 1. Open search with the **Search** button beside Restore/Export/Open, or **Ctrl/Cmd+F** (Escape closes while idle). Enter runs the query; scope defaults to the **current snapshot** (toggle **All snapshots** for the whole repo).
-2. Queries without wildcards are substring-wrapped (`report` → `*report*`). Path-like `documents/report` becomes `**/documents/**/*report*`; a single segment with `/` (`documents/`) wraps like a basename. Explicit globs (`*`, `?`, `[…]`) pass through. Restic `*` does not cross `/`. The backend passes `--` before the pattern so leading-dash globs are not flags. Results are filtered to **direct name hits** (basename matches the query) so searching a folder name does not list every file under that folder.
-3. At most **200** matches are listed; more than 200 shows “too many matches — refine your query”. The killable runner still buffers full `find` stdout (display cap only).
+2. Queries without wildcards are substring-wrapped (`report` → `*report*`). Path-like `documents/report` becomes `**/documents/**/*report*`; a single segment with `/` (`documents/`) wraps like a basename. Explicit globs (`*`, `?`, `[…]`) pass through. Restic `*` does not cross `/`. The backend passes `--` before the pattern so leading-dash globs are not flags. Results are filtered to **direct name hits** (basename matches the query) so searching a folder name does not list every file under that folder. With `search_index_dir` set, path-like queries also require ancestor segments in the indexed filter (same UX intent as find).
+3. At most **200** matches are listed; the UI shows “too many matches” from the backend **`truncated`** flag (not from `matches.length > 200` alone). Without an index, find still buffers full stdout and caps for display.
 4. **Show** switches snapshot when needed and opens the parent folder; the row is selected only after that listing is ready (no stuck tree spinner).
 5. **Export** from a hit uses the same dump flow as the explorer (file → file, directory → `.zip`), including overwrite confirm / busy / cancel.
-6. Cancel an in-flight search (BusyModal Cancel or Escape while Searching…) — no error toast. First search on SFTP can be slow (similar to a cold tree walk); all-snapshots is typically slower.
-7. Repeat on the SFTP repo.
+6. Cancel an in-flight search (BusyModal Cancel or Escape while Searching…) — no error toast. Progress events are scoped by **`actionId`**; cancel clears the listen so a late event cannot overwrite a newer search. A joiner waiting on another user’s build cancels only the wait (does not kill the holder’s `restic ls`).
+7. With **`search_index_dir`** configured: first search builds missing snapshot indexes via `restic ls --json --recursive` (progress + **partial**/provisional matches while building). Warm search / second OS user reuses complete snapshots without re-`ls`. Mid-scan, a second account must be able to **open** the DB/WAL/SHM/lock files; after A finishes a scope, B searches without rebuilding those snapshots; B can still index an additional new snapshot (write path). If a holder aborts, the next locker **takeovers** (clears partial + restarts). Pure find (no `search_index_dir`) keeps prior buffering behavior.
+8. Repeat on the SFTP repo.
 
 ## License
 

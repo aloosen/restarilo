@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { SearchHitList } from "./SearchHitList";
+import { SearchProgress } from "./SearchProgress";
 import "./SearchOverlay.css";
 
 export type SearchMode = "current" | "all";
@@ -19,6 +21,11 @@ type Props = {
   input: RefObject<HTMLInputElement | null>;
   matches: SearchHit[] | null;
   truncated: boolean;
+  partial?: boolean;
+  indexPhase?: string | null;
+  snapshotsDone?: number;
+  snapshotsTotal?: number;
+  entriesIndexed?: number;
   showSnapshotLabels: boolean;
   error: string | null;
   notice: string | null;
@@ -65,9 +72,8 @@ export function SearchOverlay(p: Props) {
   }, [p.searching]);
   if (!p.open) return null;
 
-  let progressLabel = "Searching current snapshot…";
-  if (p.mode === "all") progressLabel = "Searching all snapshots…";
-  if (p.cancelling) progressLabel = "Cancelling search…";
+  const showHits = !!(p.matches && p.matches.length > 0);
+  const showEmpty = !p.searching && p.matches && p.matches.length === 0;
 
   return (
     <div className="search-dimmer" role="presentation">
@@ -130,35 +136,41 @@ export function SearchOverlay(p: Props) {
           />
           {p.searching ? (
             <button
-              type="button" className="search-close" ref={cancelButton}
-              onClick={p.cancel} disabled={!p.canCancel || p.cancelling}
+              type="button"
+              className="search-close"
+              ref={cancelButton}
+              onClick={p.cancel}
+              disabled={!p.canCancel || p.cancelling}
             >
               Cancel
             </button>
           ) : (
-            <button type="submit" className="search-submit" disabled={!p.canSearch}>Search</button>
+            <button type="submit" className="search-submit" disabled={!p.canSearch}>
+              Search
+            </button>
           )}
         </form>
-        {p.searching && (
-          <div className="search-progress" role="status">
-            <span className="search-spinner" aria-hidden="true" />
-            <div>
-              <strong>{progressLabel}</strong>
-              {!p.cancelling && (
-                <p className="search-status">
-                  Running for {formatSearchElapsed(elapsedSec)}
-                  {p.mode === "all"
-                    ? " — this can take a while on remote repositories."
-                    : "."}{" "}
-                  Cancel if it seems stuck.
-                </p>
-              )}
-            </div>
-          </div>
+        <SearchProgress
+          mode={p.mode}
+          searching={p.searching}
+          cancelling={p.cancelling}
+          elapsedSec={elapsedSec}
+          partial={p.partial}
+          indexPhase={p.indexPhase}
+          snapshotsDone={p.snapshotsDone}
+          snapshotsTotal={p.snapshotsTotal}
+          entriesIndexed={p.entriesIndexed}
+        />
+        {p.searching && p.cancelError && (
+          <p className="search-error" role="alert">
+            {p.cancelError}
+          </p>
         )}
-        {p.searching && p.cancelError && <p className="search-error" role="alert">{p.cancelError}</p>}
         <div className="search-results" aria-live="polite" aria-busy={p.searching}>
           {p.cancelled && <p className="search-status">Search cancelled.</p>}
+          {p.searching && p.partial && showHits && (
+            <p className="search-status">Partial results while indexing…</p>
+          )}
           {!p.searching && p.notice && (
             <p className="search-notice app-success">{p.notice}</p>
           )}
@@ -167,52 +179,18 @@ export function SearchOverlay(p: Props) {
               {p.error}
             </p>
           )}
-          {!p.searching && p.matches && p.matches.length === 0 && (
-            <p className="search-status">No matches</p>
-          )}
-          {!p.searching && p.matches && p.matches.length > 0 && (
-            <>
-              {p.truncated && (
-                <p className="search-status">
-                  Too many matches — refine your query
-                </p>
-              )}
-              <ul className="search-hit-list">
-                {p.matches.map((hit) => (
-                  <li
-                    key={`${hit.snapshot_id}\0${hit.path}`}
-                    className="search-hit"
-                  >
-                    <div className="search-hit-main">
-                      <span className="search-hit-path" title={hit.path}>
-                        {hit.path}
-                      </span>
-                      {p.showSnapshotLabels && (
-                        <span className="search-hit-snap">
-                          {p.labelForSnapshot(hit.snapshot_id)}
-                        </span>
-                      )}
-                    </div>
-                    <div className="search-hit-actions">
-                      <button
-                        type="button"
-                        disabled={!p.onShowHit || p.covered}
-                        onClick={() => p.onShowHit?.(hit)}
-                      >
-                        Show
-                      </button>
-                      <button
-                        type="button"
-                        disabled={!p.onExportHit || p.covered}
-                        onClick={() => p.onExportHit?.(hit)}
-                      >
-                        Export
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </>
+          {showEmpty && <p className="search-status">No matches</p>}
+          {showHits && (
+            <SearchHitList
+              matches={p.matches!}
+              truncated={p.truncated}
+              showSnapshotLabels={p.showSnapshotLabels}
+              covered={p.covered}
+              searching={p.searching}
+              labelForSnapshot={p.labelForSnapshot}
+              onShowHit={p.onShowHit}
+              onExportHit={p.onExportHit}
+            />
           )}
         </div>
       </div>
