@@ -8,8 +8,8 @@ use crate::search_index_lock::{
     join_until_lock, try_acquire_snapshot_lock, JoinOutcome, SnapshotLockGuard, TryLock,
 };
 use crate::search_index_store::{
-    begin_snapshot_build, insert_entries, mark_snapshot_complete, mark_snapshot_failed,
-    IndexEntry,
+    begin_snapshot_build, get_snapshot_status, insert_entries, mark_snapshot_complete,
+    mark_snapshot_failed, IndexEntry, SnapshotIndexStatus,
 };
 use serde::Deserialize;
 
@@ -18,6 +18,12 @@ const BATCH: usize = 256;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IndexSnapshotOutcome {
     Complete,
+    JoinedComplete,
+    Cancelled,
+}
+
+enum AcquireBuild {
+    Ready(SnapshotLockGuard),
     JoinedComplete,
     Cancelled,
 }
@@ -64,16 +70,10 @@ pub fn index_snapshot(
     action_id: &str,
     mut progress_cb: impl FnMut(u64),
 ) -> Result<IndexSnapshotOutcome, String> {
-    let locks = db.locks_dir();
-    let guard = match try_acquire_snapshot_lock(&locks, snapshot_id)? {
-        TryLock::Acquired(g) => g,
-        TryLock::Busy => match join_until_lock(&locks, snapshot_id, db, || {
-            cancel_requested(action_id)
-        })? {
-            JoinOutcome::Complete => return Ok(IndexSnapshotOutcome::JoinedComplete),
-            JoinOutcome::Cancelled => return Ok(IndexSnapshotOutcome::Cancelled),
-            JoinOutcome::Takeover(g) => g,
-        },
+    let guard = match acquire_build_guard(db, snapshot_id, action_id)? {
+        AcquireBuild::JoinedComplete => return Ok(IndexSnapshotOutcome::JoinedComplete),
+        AcquireBuild::Cancelled => return Ok(IndexSnapshotOutcome::Cancelled),
+        AcquireBuild::Ready(g) => g,
     };
     match build_under_lock(cfg, repo_name, db, snapshot_id, action_id, &guard, &mut progress_cb)
     {
@@ -86,6 +86,30 @@ pub fn index_snapshot(
             let _ = abort_partial(db, snapshot_id);
             Err(e)
         }
+    }
+}
+
+fn acquire_build_guard(
+    db: &SearchIndexDb,
+    snapshot_id: &str,
+    action_id: &str,
+) -> Result<AcquireBuild, String> {
+    let locks = db.locks_dir();
+    match try_acquire_snapshot_lock(&locks, snapshot_id)? {
+        TryLock::Acquired(g) => {
+            if get_snapshot_status(db, snapshot_id)? == Some(SnapshotIndexStatus::Complete) {
+                Ok(AcquireBuild::JoinedComplete)
+            } else {
+                Ok(AcquireBuild::Ready(g))
+            }
+        }
+        TryLock::Busy => match join_until_lock(&locks, snapshot_id, db, || {
+            cancel_requested(action_id)
+        })? {
+            JoinOutcome::Complete => Ok(AcquireBuild::JoinedComplete),
+            JoinOutcome::Cancelled => Ok(AcquireBuild::Cancelled),
+            JoinOutcome::Takeover(g) => Ok(AcquireBuild::Ready(g)),
+        },
     }
 }
 
@@ -146,17 +170,5 @@ fn abort_partial(db: &SearchIndexDb, snapshot_id: &str) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_file_and_dir_lines() {
-        let file = r#"{"name":"a.txt","type":"file","path":"/backup/a.txt"}"#;
-        let dir = r#"{"name":"docs","type":"dir","path":"/backup/docs"}"#;
-        let f = entry_from_ls_line("s1", file).unwrap();
-        assert!(!f.is_dir);
-        assert_eq!(f.name, "a.txt");
-        let d = entry_from_ls_line("s1", dir).unwrap();
-        assert!(d.is_dir);
-    }
-}
+#[path = "search_index_build_tests.rs"]
+mod tests;
