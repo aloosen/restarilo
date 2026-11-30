@@ -5,10 +5,7 @@
   border-bottom: 1px solid var(--border); min-height: 66px;
 }
 .app-brand { display: flex; align-items: center; gap: 8px; justify-self: start; }
-.app-brand-mark {
-  width: 32px; height: 32px; display: grid; place-items: center;
-  border-radius: 9px; background: var(--accent); color: var(--accent-ink);
-}
+.app-brand-mark { flex: none; }
 .app-brand-name { font-size: 17px; font-weight: 650; letter-spacing: -0.035em; }
 .app-chrome-center {
   justify-self: center; display: flex; flex-direction: column; align-items: center;
