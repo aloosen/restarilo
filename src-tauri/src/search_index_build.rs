@@ -1,8 +1,8 @@
-//! Build one snapshot's path index via streaming `restic ls --json --recursive`.
+//! Build one snapshot's path index by walking tree IDs with SQLite reuse.
 
 use crate::config::Config;
+use crate::restic_cmd::list_snapshots;
 use crate::restic_killable::cancel_requested;
-use crate::restic_killable_stream::run_restic_killable_stream;
 use crate::search_index_db::SearchIndexDb;
 use crate::search_index_lock::{
     join_until_lock, try_acquire_snapshot_lock, JoinOutcome, SnapshotLockGuard, TryLock,
@@ -11,9 +11,8 @@ use crate::search_index_store::{
     begin_snapshot_build, get_snapshot_status, insert_entries, mark_snapshot_complete,
     mark_snapshot_failed, IndexEntry, SnapshotIndexStatus,
 };
+use crate::search_index_walk::walk_tree_entries;
 use serde::Deserialize;
-
-const BATCH: usize = 256;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IndexSnapshotOutcome {
@@ -61,7 +60,7 @@ pub fn entry_from_ls_line(snapshot_id: &str, line: &str) -> Option<IndexEntry> {
     })
 }
 
-/// Acquire OS lock (or join/takeover), then stream `ls` into the index.
+/// Acquire OS lock (or join/takeover), then walk trees into the index.
 pub fn index_snapshot(
     cfg: &Config,
     repo_name: &str,
@@ -113,6 +112,24 @@ fn acquire_build_guard(
     }
 }
 
+fn tree_id_from_rows(
+    rows: &[crate::restic_cmd::SnapshotRow],
+    snapshot_id: &str,
+) -> Result<String, String> {
+    rows.iter()
+        .find(|s| {
+            s.id == snapshot_id || s.id.starts_with(snapshot_id) || snapshot_id.starts_with(&s.id)
+        })
+        .map(|s| s.tree.clone())
+        .filter(|t| !t.is_empty())
+        .ok_or_else(|| format!("snapshot root tree not found for id '{snapshot_id}'"))
+}
+
+fn resolve_root_tree_id(cfg: &Config, repo_name: &str, snapshot_id: &str) -> Result<String, String> {
+    let rows = list_snapshots(cfg, repo_name)?;
+    tree_id_from_rows(&rows, snapshot_id)
+}
+
 fn build_under_lock(
     cfg: &Config,
     repo_name: &str,
@@ -122,45 +139,25 @@ fn build_under_lock(
     _guard: &SnapshotLockGuard,
     progress_cb: &mut impl FnMut(u64),
 ) -> Result<(), String> {
+    let root_tree = resolve_root_tree_id(cfg, repo_name, snapshot_id)?;
     begin_snapshot_build(db, snapshot_id)?;
-    let mut batch = Vec::with_capacity(BATCH);
-    let mut total = 0u64;
-    let snap = snapshot_id.to_string();
-    let result = run_restic_killable_stream(
+    let mut reported = 0u64;
+    let total = walk_tree_entries(
         cfg,
         repo_name,
-        &["ls", snapshot_id, "--json", "--recursive"],
-        action_id,
-        |line| {
-            if let Some(entry) = entry_from_ls_line(&snap, line) {
-                batch.push(entry);
-                if batch.len() >= BATCH {
-                    flush_batch(db, &snap, &mut batch, &mut total, progress_cb)?;
-                }
-            }
+        db,
+        snapshot_id,
+        &root_tree,
+        &mut || cancel_requested(action_id),
+        |batch| {
+            insert_entries(db, snapshot_id, batch)?;
+            reported += batch.len() as u64;
+            progress_cb(reported);
             Ok(())
         },
-    );
-    if !batch.is_empty() {
-        flush_batch(db, &snap, &mut batch, &mut total, progress_cb)?;
-    }
-    result?;
+    )?;
     mark_snapshot_complete(db, snapshot_id)?;
     progress_cb(total);
-    Ok(())
-}
-
-fn flush_batch(
-    db: &SearchIndexDb,
-    snapshot_id: &str,
-    batch: &mut Vec<IndexEntry>,
-    total: &mut u64,
-    progress_cb: &mut impl FnMut(u64),
-) -> Result<(), String> {
-    insert_entries(db, snapshot_id, batch)?;
-    *total += batch.len() as u64;
-    batch.clear();
-    progress_cb(*total);
     Ok(())
 }
 

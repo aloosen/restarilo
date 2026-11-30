@@ -64,8 +64,10 @@ Place `search_index_dir` on a directory that every authorized account can write:
   `search_index_dir` roots (distinct group/ACLs). One world-writable shared root
   for mixed authorization is unsupported.
 
-When enabled, the first search for a scope builds missing snapshot coverage
-See the [snapshot search checks](testing.md#snapshot-file-search-manual) for the expected progress and results.
+When enabled, the first search for a scope builds missing snapshot coverage by
+walking tree IDs (reusing stored directory listings across snapshots). See the
+[snapshot search checks](testing.md#snapshot-file-search-manual) for the expected
+progress and results.
 
 ### Example
 

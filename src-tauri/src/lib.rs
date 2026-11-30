@@ -23,6 +23,7 @@ mod search_index_query;
 mod search_index_search;
 mod search_index_store;
 mod search_index_trees;
+mod search_index_walk;
 mod sqlite_tree_listing_store;
 mod restic_tag;
 mod restic_ls;

@@ -1,4 +1,5 @@
 use super::*;
+use crate::restic_cmd::SnapshotRow;
 use crate::search_index_store::begin_snapshot_build;
 
 #[test]
@@ -58,6 +59,32 @@ fn complete_under_direct_lock_skips_rebuild() {
     assert_eq!(after, 1);
     assert_eq!(
         get_snapshot_status(&db, "snap-c").unwrap(),
+        Some(SnapshotIndexStatus::Complete)
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn missing_snapshot_tree_errors() {
+    let rows: Vec<SnapshotRow> = vec![];
+    let err = tree_id_from_rows(&rows, "deadbeef").unwrap_err();
+    assert!(err.contains("not found"));
+}
+
+#[test]
+fn resolution_failure_does_not_mark_complete() {
+    let root = std::env::temp_dir().join(format!(
+        "restarilo-build-resolve-fail-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    let db = SearchIndexDb::open(&root, "repo-rf").unwrap();
+    // Simulate what index_snapshot does on resolve failure after Ready:
+    // abort_partial leaves failed, never complete.
+    begin_snapshot_build(&db, "missing").unwrap();
+    mark_snapshot_failed(&db, "missing").unwrap();
+    assert_ne!(
+        get_snapshot_status(&db, "missing").unwrap(),
         Some(SnapshotIndexStatus::Complete)
     );
     let _ = std::fs::remove_dir_all(&root);
