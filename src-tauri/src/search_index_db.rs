@@ -95,10 +95,22 @@ fn migrate(conn: &Connection) -> Result<(), String> {
 }
 
 fn create_dir_shared(path: &Path) -> Result<(), String> {
-    let existed = path.is_dir();
+    let mut missing = Vec::new();
+    {
+        let mut cur = path.to_path_buf();
+        while !cur.exists() {
+            missing.push(cur.clone());
+            match cur.parent() {
+                Some(parent) if parent != cur.as_path() => cur = parent.to_path_buf(),
+                _ => break,
+            }
+        }
+    }
     fs::create_dir_all(path).map_err(|e| format!("mkdir {}: {e}", path.display()))?;
-    if !existed {
-        chmod_shared_dir(path)?;
+    for dir in missing.into_iter().rev() {
+        if dir.is_dir() {
+            chmod_shared_dir(&dir)?;
+        }
     }
     Ok(())
 }

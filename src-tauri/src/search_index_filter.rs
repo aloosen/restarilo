@@ -48,12 +48,17 @@ fn is_direct_name_hit(query: &str, path: &str) -> bool {
     name.to_lowercase().contains(&query.to_lowercase())
 }
 
-/// Restic-like path glob: `*` / `?` do not cross `/`; match full path or `/`-suffixes.
+/// Restic-like path glob: `*` / `?` do not cross `/`.
+/// Leading `/` on the pattern anchors at path start (no suffix match).
 fn path_glob_hit(pattern: &str, path: &str) -> bool {
+    let anchored = pattern.starts_with('/');
     let path = path.trim_start_matches('/');
     let pattern = pattern.trim_start_matches('/');
     if path_glob_segments(pattern, path) {
         return true;
+    }
+    if anchored {
+        return false;
     }
     let mut rest = path;
     while let Some(i) = rest.find('/') {

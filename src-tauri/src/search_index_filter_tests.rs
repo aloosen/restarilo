@@ -29,3 +29,10 @@ fn path_glob_basename_and_suffix() {
 fn path_glob_boundary_negative() {
     assert!(!is_index_hit("docs/*", "/backup/other/docsx/file"));
 }
+
+#[test]
+fn absolute_glob_stays_anchored() {
+    assert!(is_index_hit("/docs/*.txt", "/docs/report.txt"));
+    assert!(!is_index_hit("/docs/*.txt", "/source/docs/report.txt"));
+    assert!(is_index_hit("docs/*.txt", "/source/docs/report.txt"));
+}

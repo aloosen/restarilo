@@ -40,6 +40,10 @@ fn created_files_have_group_rw_bits() {
     assert_eq!(mode, 0o660, "db mode {mode:#o}");
     let dir_mode = fs::metadata(db.root()).unwrap().permissions().mode() & 0o7777;
     assert_eq!(dir_mode & 0o777, 0o770, "dir mode {dir_mode:#o}");
+    let v1_mode = fs::metadata(root.join("v1")).unwrap().permissions().mode() & 0o777;
+    assert_eq!(v1_mode, 0o770, "v1 must be group-traversable, got {v1_mode:#o}");
+    let locks_mode = fs::metadata(db.locks_dir()).unwrap().permissions().mode() & 0o777;
+    assert_eq!(locks_mode, 0o770, "locks mode {locks_mode:#o}");
     let _ = fs::remove_dir_all(&root);
 }
 
