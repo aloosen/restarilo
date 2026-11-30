@@ -1,7 +1,4 @@
-use crate::config::Config;
-use crate::restic_cmd::prepare_restic_command;
-use std::io::Read;
-use std::process::{Child, ExitStatus, Stdio};
+use std::process::{Child, ExitStatus};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
@@ -22,7 +19,14 @@ fn active() -> &'static Mutex<Option<Slot>> {
 }
 
 fn same_id(s: &Slot, action_id: &str) -> bool {
-    matches!(s, Slot::Pending { id } | Slot::Running { id, .. } | Slot::Completing { id, .. } | Slot::Finishing { id } if id == action_id)
+    matches!(
+        s,
+        Slot::Pending { id }
+            | Slot::Running { id, .. }
+            | Slot::Completing { id, .. }
+            | Slot::Finishing { id }
+            if id == action_id
+    )
 }
 
 pub fn begin_action(action_id: String) -> Result<(), String> {
@@ -51,8 +55,43 @@ pub fn cancel_action(action_id: String) -> Result<(), String> {
     Ok(())
 }
 
+/// True when the slot is gone or marked cancelled (joiner / wait loops).
+pub fn cancel_requested(action_id: &str) -> bool {
+    let Ok(g) = active().lock() else {
+        return true;
+    };
+    match g.as_ref() {
+        None => true,
+        Some(Slot::Pending { id }) => id != action_id,
+        Some(Slot::Running { id, cancelled, .. }) => id != action_id || *cancelled,
+        Some(Slot::Completing { id, cancelled }) => id != action_id || *cancelled,
+        Some(Slot::Finishing { id }) => id != action_id,
+    }
+}
+
+/// After a child exits into Completing, return the same id to Pending for the next spawn.
+pub fn rearm_pending(action_id: &str) -> Result<(), String> {
+    let mut g = active().lock().map_err(|_| "action lock poisoned")?;
+    match g.as_ref() {
+        Some(Slot::Completing { id, cancelled: false }) if id == action_id => {
+            *g = Some(Slot::Pending {
+                id: action_id.to_string(),
+            });
+            Ok(())
+        }
+        Some(Slot::Completing { id, cancelled: true }) if id == action_id => {
+            Err("CANCELLED: cancelled before rearm".into())
+        }
+        Some(Slot::Pending { id }) if id == action_id => Ok(()),
+        None => Err("CANCELLED: action cancelled".into()),
+        _ => Err("action not ready to rearm".into()),
+    }
+}
+
 pub fn release_action(action_id: &str) {
-    let Ok(mut g) = active().lock() else { return };
+    let Ok(mut g) = active().lock() else {
+        return;
+    };
     if !g.as_ref().is_some_and(|s| same_id(s, action_id)) {
         return;
     }
@@ -69,7 +108,9 @@ pub fn commit_finish(action_id: &str) -> Result<(), String> {
             Err("CANCELLED: cancelled before finish".into())
         }
         Some(Slot::Completing { id, cancelled: false }) if id == action_id => {
-            *g = Some(Slot::Finishing { id: action_id.to_string() });
+            *g = Some(Slot::Finishing {
+                id: action_id.to_string(),
+            });
             Ok(())
         }
         None => Err("CANCELLED: action cancelled".into()),
@@ -98,76 +139,23 @@ pub fn ensure_slot(action_id: Option<String>) -> Result<String, String> {
     }
 }
 
-pub fn run_restic_killable(
-    cfg: &Config,
-    repo_name: &str,
-    args: &[&str],
-    action_id: &str,
-) -> Result<String, String> {
-    let mut cmd = prepare_restic_command(cfg, repo_name)?;
-    cmd.args(args);
-    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = cmd.spawn().map_err(|e| format!("failed to spawn restic: {e}"))?;
-    let stdout = child.stdout.take();
-    let stderr = child.stderr.take();
-    {
-        let mut g = active().lock().map_err(|_| "action lock poisoned")?;
-        if !matches!(g.as_ref(), Some(Slot::Pending { id }) if id == action_id) {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("CANCELLED: action was cancelled before spawn".into());
-        }
-        *g = Some(Slot::Running {
-            id: action_id.to_string(),
-            child,
-            cancelled: false,
-        });
+pub(crate) fn install_running(action_id: &str, child: Child) -> Result<(), String> {
+    let mut g = active().lock().map_err(|_| "action lock poisoned")?;
+    if !matches!(g.as_ref(), Some(Slot::Pending { id }) if id == action_id) {
+        let mut child = child;
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("CANCELLED: action was cancelled before spawn".into());
     }
-    let out_h = thread::spawn(move || read_pipe(stdout));
-    let err_h = thread::spawn(move || read_pipe(stderr));
-    let (status, at_exit) = poll_exit(action_id)?;
-    let out_b = out_h.join().unwrap_or_default();
-    let err_b = err_h.join().unwrap_or_default();
-    let late = matches!(
-        active().lock().ok().as_deref().and_then(|g| g.as_ref()),
-        Some(Slot::Completing { id, cancelled: true }) if id == action_id
-    );
-    #[cfg(unix)]
-    let signaled = {
-        use std::os::unix::process::ExitStatusExt;
-        status.signal().is_some()
-    };
-    #[cfg(not(unix))]
-    let signaled = false;
-    if at_exit || late || signaled {
-        return Err("CANCELLED: restic process killed".into());
-    }
-    if status.success() {
-        return Ok(String::from_utf8_lossy(&out_b).into_owned());
-    }
-    let err = String::from_utf8_lossy(&err_b);
-    let out = String::from_utf8_lossy(&out_b);
-    let msg = if err.trim().is_empty() {
-        out.trim().to_string()
-    } else {
-        err.trim().to_string()
-    };
-    Err(if msg.is_empty() {
-        format!("restic exited with {status}")
-    } else {
-        msg
-    })
+    *g = Some(Slot::Running {
+        id: action_id.to_string(),
+        child,
+        cancelled: false,
+    });
+    Ok(())
 }
 
-fn read_pipe(pipe: Option<impl Read>) -> Vec<u8> {
-    let mut buf = Vec::new();
-    if let Some(mut r) = pipe {
-        let _ = r.read_to_end(&mut buf);
-    }
-    buf
-}
-
-fn poll_exit(action_id: &str) -> Result<(ExitStatus, bool), String> {
+pub(crate) fn poll_exit(action_id: &str) -> Result<(ExitStatus, bool), String> {
     loop {
         let done = {
             let mut g = active().lock().map_err(|_| "action lock poisoned")?;
@@ -183,7 +171,7 @@ fn poll_exit(action_id: &str) -> Result<(ExitStatus, bool), String> {
                             Some(Ok((status, c)))
                         }
                         Ok(None) => None,
-                        Err(e) => Some(Err(format!("failed to wait for restic: {e}"))),
+                        Err(e) => Some(Err(format!("failed to wait for process: {e}"))),
                     }
                 }
                 _ => Some(Err("CANCELLED: action cancelled".into())),
@@ -195,3 +183,14 @@ fn poll_exit(action_id: &str) -> Result<(ExitStatus, bool), String> {
         }
     }
 }
+
+pub(crate) fn slot_completing_cancelled(action_id: &str) -> bool {
+    matches!(
+        active().lock().ok().as_deref().and_then(|g| g.as_ref()),
+        Some(Slot::Completing { id, cancelled: true }) if id == action_id
+    )
+}
+
+#[cfg(test)]
+#[path = "restic_killable_tests.rs"]
+mod tests;

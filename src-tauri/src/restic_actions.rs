@@ -1,7 +1,6 @@
 use crate::config::Config;
-use crate::restic_killable::{
-    commit_finish, ensure_slot, release_action, run_restic_killable,
-};
+use crate::restic_killable::{commit_finish, ensure_slot, release_action};
+use crate::restic_killable_stream::run_restic_killable;
 use std::path::{Path, PathBuf};
 
 #[path = "dump_publish.rs"]

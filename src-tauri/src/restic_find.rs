@@ -1,6 +1,7 @@
 use crate::config::Config;
 use crate::find_pattern::{is_direct_name_hit, rewrite_find_pattern};
-use crate::restic_killable::{ensure_slot, release_action, run_restic_killable};
+use crate::restic_killable::{ensure_slot, release_action};
+use crate::restic_killable_stream::run_restic_killable;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
