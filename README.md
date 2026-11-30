@@ -8,6 +8,8 @@ Restarilo is a desktop app for browsing, searching, and restoring files from exi
 
 ![Restarilo browsing the Documents folder in a Restic snapshot](docs/restarilo-explorer.png)
 
+The name *restarilo* means “restoration tool” in Esperanto (`restarigi` + `-ilo`).
+
 ## Getting started
 
 Build Restarilo from source. You need Git, Node.js 22.12 or later with npm, the [Tauri build prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform, and the `restic` command on your PATH.
@@ -21,21 +23,12 @@ npm run tauri build
 
 The executable is in `src-tauri/target/release/` (`restarilo.exe` on Windows). Copy the [example configuration](#example) into a `config.toml` next to the executable, set the path and password source for your existing repository, then launch Restarilo. See [Configuration](#configuration) for SFTP and network shares.
 
-## Explorer behavior
+## Using the Explorer
 
-The name *restarilo* means “restoration tool” in Esperanto (`restarigi` + `-ilo`).
-
-Browse snapshots in an Explorer-style layout with a brand header (archive mark + restarilo wordmark) and repository/snapshot selectors in the same bar. Surfaces use a warm light palette (cream main, sand sidebar, petrol accent) and a matching dark hierarchy with clear selection and focus. A folder tree stays left of the listing at medium widths (including ~800px); Hide / Show folders collapses it (and the splitter) for narrow windows and restores the prior width on expand. The resize splitter is a 1px line with a wider drag hit area. A status bar under both panes (sidebar background) shows entry count and selection. When a repository loads, the newest snapshot is selected automatically (by normalized snapshot time). Snapshot options show local date/time without seconds plus hostname (to tell backup sources apart); short/full snapshot id stays in the option/select `title`. The header center lists the snapshot’s backed-up top directories (basename of each path; full paths on hover). Overwrite dialog still uses the full readable label. In the tree, a drive icon marks All files and a folder icon sits beside each name; the twist control expands or collapses without navigating; clicking the icon or name navigates. Expand failures are retryable on that branch. Tree, breadcrumb, and listing stay on one current path. Above the listing, a clickable breadcrumb sits over a prominent current-folder heading with Restore / Export / Open (with icons) beside it. The listing uses Tabler outline icons by type (dir/symlink first, then case-insensitive extension including compounds like `.tar.gz`), folders before files (name order within each group), KiB/MiB sizes when available, and a short Modified column (full timestamp via `title`). A single click anywhere on a row selects it; double-click or Enter opens a folder. Keyboard: arrows move the row focus, Enter opens a folder, Space selects a file or folder. Switching snapshots in the **same** repository keeps the current absolute folder when it still exists as a directory (including empty); otherwise the nearest existing ancestor is opened and a short requested→displayed note appears. Changing repositories always starts at `/`. After a snapshot or repository change, Restore / Export / Open stay disabled until you select a row again in the active listing. Restore is the primary action; Export replaces the old Dump label (same `dump_path` backend). Overwrite confirmation is an in-app dimmer modal naming the source path, snapshot label, and exact destination. Success shows the returned destination and clears when a new action starts, after Cancel returns to idle, when the repo or snapshot changes, or when the listing selection changes. While an action runs, a dimmed modal names the operation (`Restoring…` / `Exporting…` / `Opening…`) with Cancel (Escape still works). Success, Cancel, and errors stay distinguishable. Empty and error states: config load failure asks you to fix `config.toml` and restart (the process caches config for its lifetime); zero repositories is a distinct message; a failed snapshot list offers Retry for the same repository and is not the same as an empty repository (successful list with no snapshots); empty folders and retryable directory load errors stay in the listing pane.
-
-After the snapshot list loads, the newest snapshot’s root tree is prefetched; after you open a directory, up to four child folders are queued (one background fetch). An optional on-disk cache (see `cache_dir`) keeps listings across restarts. The in-memory session cache is capped at about 32 MiB (LRU). Folder navigation applies a session-cache hit immediately and otherwise keeps the previous listing visible (dimmed) until the new directory loads. Switching repositories clears the explorer and shows a full-pane loading state until the new snapshot list is ready.
-
-First-time folder navigation (especially over SFTP) uses a separate folder index from the file listing: expanding a twist or navigating a folder name loads child **directories** via `list_folder_dirs` (with scan priority only on that explicit action), while the right-hand file pane still uses `list_dir`. Known child folders render as soon as they appear (including from a bounded background `restic ls … --recursive` scan started after idle); the tree does not wait for the full file listing. Completeness of a branch comes from a finished one-level listing; scan status is separate so a bounded scan cannot leave the twist spinner stuck after the one-level fallback. Click-sequence timing benches use a dedicated temp `RESTIC_CACHE_DIR` (never wipe `~/.cache/restic`):
-
-```bash
-RESTARILO_Z1_BENCH=1 cargo test --lib z1_click -- --ignored --nocapture --test-threads=1
-```
-
-(cwd `src-tauri`).
+- **Switch snapshots.** Restarilo opens the newest snapshot first. When you switch snapshots in the same repository, it keeps your current folder if it exists in the new snapshot. Otherwise, it opens the closest parent folder that exists there.
+- **Navigate.** Use the folder tree or breadcrumb. In the file list, use the arrow keys to move focus, Enter to open a folder, and Space to select a row.
+- **Find a file.** Open **Search** with Ctrl+F or Cmd+F. Choose **Current snapshot** or **All snapshots**, then enter a name or path.
+- **Get a file back.** Select an item and choose **Restore**, **Export**, or **Open**. You can press Escape to cancel a running operation.
 
 ## Configuration
 
@@ -273,6 +266,14 @@ Listing, tree, and action icons are [Tabler Icons](https://github.com/tabler/tab
 ```bash
 npm install
 npm run tauri dev
+```
+
+### Folder navigation benchmark
+
+The Explorer prefetches directory listings and loads child directories independently of the file list. This benchmark measures folder navigation with a dedicated temporary Restic cache. Run it from `src-tauri`.
+
+```bash
+RESTARILO_Z1_BENCH=1 cargo test --lib z1_click -- --ignored --nocapture --test-threads=1
 ```
 
 ## Build (Linux)
