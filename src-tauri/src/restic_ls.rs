@@ -69,7 +69,7 @@ mod tests {
         let key = fix.join("my keys/id_ed25519");
         assert!(
             local.exists() && sftp_path.exists() && key.exists(),
-            "missing MVP fixtures under {} (see README)",
+            "missing MVP fixtures under {} (see docs/testing.md)",
             fix.display()
         );
         let user = std::env::var("USER").expect("USER");

@@ -151,7 +151,7 @@ mod tests {
         let expected_path = fix.join("expected.json");
         assert!(
             local.exists() && sftp_path.exists() && key.exists() && expected_path.exists(),
-            "missing MVP fixtures under {} (see README MVP verification)",
+            "missing MVP fixtures under {} (see docs/testing.md)",
             fix.display()
         );
         let expected: ExpectedIds = serde_json::from_str(
