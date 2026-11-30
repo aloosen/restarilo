@@ -72,7 +72,7 @@ Resolution order:
 
 Use restic’s `sftp:` backend. Host, user, and port come from the repo URL.
 
-Optional per-repo `ssh_key` (path relative to the executable directory, or absolute). Paths may contain spaces; on Windows, backslashes are fine. restarilo passes the key via restic `-o sftp.args=…` (not `RESTIC_SSH_COMMAND`, which restic does not read). A `.pub` file may sit next to the private key; only the private key is used for auth.
+Optional per-repo `ssh_key` (path relative to the executable directory, or absolute). Paths may contain spaces; on Windows, backslashes are fine. restarilo passes the key via restic `-o sftp.args=…` (not `RESTIC_SSH_COMMAND`, which restic does not read). A `.pub` file may sit next to the private key; only the private key is used for auth. For every `sftp:` repo, restarilo also sets `StrictHostKeyChecking=no`, discards `UserKnownHostsFile`, and enables `BatchMode=yes` so SSH never blocks the GUI on host-key or password prompts.
 
 Before each restic run, inherited `RESTIC_PASSWORD`, `RESTIC_PASSWORD_FILE`, `RESTIC_PASSWORD_COMMAND`, and `RESTIC_REPOSITORY_FILE` are cleared so only the repo’s configured location and password mode apply.
 

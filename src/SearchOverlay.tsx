@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import "./SearchOverlay.css";
 
 export type SearchMode = "current" | "all";
@@ -37,13 +37,32 @@ type Props = {
   onExportHit?: (hit: SearchHit) => void;
 };
 
+export function formatSearchElapsed(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return `${m}:${s.toString().padStart(2, "0")}`;
+}
+
 export function SearchOverlay(p: Props) {
   const cancelButton = useRef<HTMLButtonElement>(null);
+  const [elapsedSec, setElapsedSec] = useState(0);
   useEffect(() => {
     if (!p.open || p.covered) return;
     if (p.canCancel) cancelButton.current?.focus();
     else if (!p.searching) p.input.current?.focus();
   }, [p.open, p.canCancel, p.searching, p.covered, p.input]);
+  useEffect(() => {
+    if (!p.searching) {
+      setElapsedSec(0);
+      return;
+    }
+    const started = Date.now();
+    setElapsedSec(0);
+    const id = window.setInterval(() => {
+      setElapsedSec(Math.floor((Date.now() - started) / 1000));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [p.searching]);
   if (!p.open) return null;
 
   let progressLabel = "Searching current snapshot…";
@@ -125,8 +144,14 @@ export function SearchOverlay(p: Props) {
             <span className="search-spinner" aria-hidden="true" />
             <div>
               <strong>{progressLabel}</strong>
-              {!p.cancelling && p.mode === "all" && (
-                <p className="search-status">This can take longer on remote repositories.</p>
+              {!p.cancelling && (
+                <p className="search-status">
+                  Running for {formatSearchElapsed(elapsedSec)}
+                  {p.mode === "all"
+                    ? " — this can take a while on remote repositories."
+                    : "."}{" "}
+                  Cancel if it seems stuck.
+                </p>
               )}
             </div>
           </div>
