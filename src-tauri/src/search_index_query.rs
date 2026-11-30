@@ -1,6 +1,7 @@
 //! Query helpers over indexed snapshot entries.
 
 use crate::search_index_db::SearchIndexDb;
+use crate::search_index_emit::SEARCH_DISPLAY_CAP;
 use crate::search_index_filter::is_index_hit;
 use crate::search_index_store::IndexEntry;
 
@@ -59,12 +60,63 @@ fn query_filtered(
             })
         })
         .map_err(|e| e.to_string())?;
+    let limit = SEARCH_DISPLAY_CAP + 1;
     let mut out = Vec::new();
     for row in rows {
         let entry = row.map_err(|e| e.to_string())?;
         if is_index_hit(query, &entry.path) {
             out.push(entry);
+            if out.len() >= limit {
+                break;
+            }
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::search_index_db::SearchIndexDb;
+    use crate::search_index_emit::cap_matches;
+    use crate::search_index_store::{begin_snapshot_build, insert_entries, mark_snapshot_complete};
+    use crate::restic_find::FindMatch;
+
+    #[test]
+    fn early_stop_sets_truncated_via_cap() {
+        let root = std::env::temp_dir().join(format!(
+            "restarilo-query-cap-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let db = SearchIndexDb::open(&root, "repo-q").unwrap();
+        begin_snapshot_build(&db, "snap").unwrap();
+        let n = SEARCH_DISPLAY_CAP + 5;
+        let entries: Vec<_> = (0..n)
+            .map(|i| IndexEntry {
+                snapshot_id: "snap".into(),
+                path: format!("/p/hit{i}.txt"),
+                name: format!("hit{i}.txt"),
+                is_dir: false,
+            })
+            .collect();
+        insert_entries(&db, "snap", &entries).unwrap();
+        mark_snapshot_complete(&db, "snap").unwrap();
+        let ids = vec!["snap".into()];
+        let hits = query_complete(&db, "hit", &ids).unwrap();
+        assert_eq!(hits.len(), SEARCH_DISPLAY_CAP + 1);
+        let find_hits: Vec<FindMatch> = hits
+            .into_iter()
+            .map(|e| FindMatch {
+                snapshot_id: e.snapshot_id,
+                path: e.path,
+                name: e.name,
+                is_dir: e.is_dir,
+            })
+            .collect();
+        let (shown, truncated) = cap_matches(find_hits);
+        assert!(truncated);
+        assert_eq!(shown.len(), SEARCH_DISPLAY_CAP);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

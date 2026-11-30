@@ -4,7 +4,10 @@ use crate::restic_killable::{ensure_slot, rearm_pending, release_action};
 use crate::restic_tree::restic_repository_id;
 use crate::search_index_build::{index_snapshot, IndexSnapshotOutcome};
 use crate::search_index_db::SearchIndexDb;
-use crate::search_index_emit::{cap_matches, emit_progress, SearchIndexProgress};
+use crate::search_index_emit::{
+    cap_matches, emit_progress, emit_progress_build_throttled, BuildEmitThrottle,
+    SearchIndexProgress,
+};
 use crate::search_index_store::{
     get_snapshot_status, query_complete, query_provisional, IndexEntry, SnapshotIndexStatus,
 };
@@ -48,10 +51,11 @@ fn run_indexed(
     let total = snapshot_ids.len() as u32;
     let mut done = 0u32;
     let mut entries_indexed = 0u64;
+    let mut build_throttle = BuildEmitThrottle::default();
 
     emit_phase(
         app, id, repo_name, scope, done, total, entries_indexed, "query", true, query, &db,
-        snapshot_ids, None,
+        snapshot_ids, None, None,
     );
 
     for (i, snap) in snapshot_ids.iter().enumerate() {
@@ -66,7 +70,7 @@ fn run_indexed(
             entries_indexed = n;
             emit_phase(
                 app, id, repo_name, scope, done, total, entries_indexed, "build", true, query,
-                &db, snapshot_ids, Some(snap.as_str()),
+                &db, snapshot_ids, Some(snap.as_str()), Some(&mut build_throttle),
             );
         })?;
         match outcome {
@@ -89,7 +93,7 @@ fn run_indexed(
         }
         emit_phase(
             app, id, repo_name, scope, done, total, entries_indexed, "query", true, query, &db,
-            snapshot_ids, None,
+            snapshot_ids, None, None,
         );
     }
 
@@ -109,15 +113,9 @@ fn run_indexed(
 }
 
 fn to_find(entries: Vec<IndexEntry>) -> Vec<FindMatch> {
-    entries
-        .into_iter()
-        .map(|e| FindMatch {
-            snapshot_id: e.snapshot_id,
-            path: e.path,
-            name: e.name,
-            is_dir: e.is_dir,
-        })
-        .collect()
+    entries.into_iter().map(|e| FindMatch {
+        snapshot_id: e.snapshot_id, path: e.path, name: e.name, is_dir: e.is_dir,
+    }).collect()
 }
 
 fn gather(
@@ -149,41 +147,12 @@ fn emit_phase(
     db: &SearchIndexDb,
     snapshot_ids: &[String],
     provisional: Option<&str>,
+    throttle: Option<&mut BuildEmitThrottle>,
 ) {
     let Ok((matches, truncated)) = gather(db, query, snapshot_ids, provisional) else {
         return;
     };
-    emit_progress(
-        app,
-        &SearchIndexProgress {
-            action_id: action_id.into(),
-            repo_name: repo_name.into(),
-            scope: scope.into(),
-            snapshots_done: done,
-            snapshots_total: total,
-            entries_indexed,
-            partial,
-            truncated,
-            phase: phase.into(),
-            matches: Some(matches),
-        },
-    );
-}
-
-fn emit_final(
-    app: &AppHandle,
-    action_id: &str,
-    repo_name: &str,
-    scope: &str,
-    done: u32,
-    total: u32,
-    entries_indexed: u64,
-    partial: bool,
-    truncated: bool,
-    matches: &[FindMatch],
-    phase: &str,
-) {
-    emit_progress(app, &SearchIndexProgress {
+    let payload = SearchIndexProgress {
         action_id: action_id.into(),
         repo_name: repo_name.into(),
         scope: scope.into(),
@@ -193,6 +162,22 @@ fn emit_final(
         partial,
         truncated,
         phase: phase.into(),
-        matches: Some(matches.to_vec()),
+        matches: Some(matches),
+    };
+    if let Some(t) = throttle {
+        emit_progress_build_throttled(app, t, &payload);
+    } else {
+        emit_progress(app, &payload);
+    }
+}
+
+fn emit_final(
+    app: &AppHandle, action_id: &str, repo_name: &str, scope: &str, done: u32, total: u32,
+    entries_indexed: u64, partial: bool, truncated: bool, matches: &[FindMatch], phase: &str,
+) {
+    emit_progress(app, &SearchIndexProgress {
+        action_id: action_id.into(), repo_name: repo_name.into(), scope: scope.into(),
+        snapshots_done: done, snapshots_total: total, entries_indexed, partial, truncated,
+        phase: phase.into(), matches: Some(matches.to_vec()),
     });
 }

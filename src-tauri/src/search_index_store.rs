@@ -77,20 +77,15 @@ pub fn insert_entries(
         }
     }
     tx.commit().map_err(|e| e.to_string())?;
-    let count: i64 = db
-        .connection()
-        .query_row(
-            "SELECT COUNT(*) FROM entries WHERE snapshot_id = ?1",
-            params![snapshot_id],
-            |row| row.get(0),
-        )
-        .map_err(|e| e.to_string())?;
-    db.connection()
-        .execute(
-            "UPDATE snapshots SET entries_count = ?1, updated_at = ?2 WHERE snapshot_id = ?3",
-            params![count, now_secs(), snapshot_id],
-        )
-        .map_err(|e| e.to_string())?;
+    if !entries.is_empty() {
+        db.connection()
+            .execute(
+                "UPDATE snapshots SET entries_count = entries_count + ?1, updated_at = ?2 \
+                 WHERE snapshot_id = ?3",
+                params![entries.len() as i64, now_secs(), snapshot_id],
+            )
+            .map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
